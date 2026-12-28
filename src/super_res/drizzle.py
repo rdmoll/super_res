@@ -98,7 +98,8 @@ def drizzle_stack(frames: list[np.ndarray], transforms: list[np.ndarray],
             w[bad] = 0.0
         d.add_image(f, exptime=1.0, pixmap=pixmap_for(f.shape, m, scale),
                     weight_map=w, pixfrac=pixfrac,
-                    pixel_scale_ratio=1.0 / (scale * tf.linear_scale(m)),
+                    pixel_scale_ratio=1.0 / (scale * tf.linear_scale(
+                        m, ((f.shape[1] - 1) / 2, (f.shape[0] - 1) / 2))),
                     in_units="cps")
     return DrizzleResult(d.out_img.copy(), d.out_wht.copy(), scale, pixfrac)
 

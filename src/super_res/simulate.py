@@ -1,10 +1,12 @@
 """Synthetic test data: a known scene seen through an undersampled camera.
 
 The scene lives on a fine grid ``oversample`` times finer than the detector.
-Each frame is the PSF-blurred scene viewed through its own affine transform
-(sub-pixel shift, small rotation and scale change), integrated over each
-detector pixel's area, with Gaussian noise and an optional gain change.
-Frame 0 is the reference (identity transform).
+Each frame is the PSF-blurred scene viewed through its own transform
+(sub-pixel shift, rotation, scale change and optionally a perspective tilt),
+integrated over each detector pixel's area, with Gaussian noise and an
+optional gain change. Frame 0 is the reference (identity transform).
+:func:`simulate_handheld_stack` gives the larger motion of a hand-held
+burst.
 """
 from __future__ import annotations
 
@@ -105,11 +107,13 @@ def simulate_stack(n_frames: int = 16, n_det: int = 128, oversample: int = 4,
                    psf_sigma_det: float = 0.2, noise: float = 0.02,
                    max_shift: float = 2.0, max_rotation_deg: float = 1.0,
                    max_scale_change: float = 0.005, gain_jitter: float = 0.0,
-                   seed: int | None = 0) -> SimulatedStack:
+                   max_tilt: float = 0.0, seed: int | None = 0) -> SimulatedStack:
     """Simulate ``n_frames`` undersampled frames of the test scene.
 
     ``psf_sigma_det`` is the optical PSF sigma in detector pixels; below
     about 0.4 the detector is undersampled, which is when drizzle helps.
+    ``max_tilt`` bounds the perspective coefficients of
+    :func:`super_res.transforms.homography_from_tilt` (0 = affine frames).
     """
     rng = np.random.default_rng(seed)
     n_fine = n_det * oversample
@@ -126,6 +130,8 @@ def simulate_stack(n_frames: int = 16, n_det: int = 128, oversample: int = 4,
                               angle_deg=rng.uniform(-max_rotation_deg, max_rotation_deg),
                               scale=1 + rng.uniform(-max_scale_change, max_scale_change),
                               center=c)
+            if max_tilt > 0:
+                m = m @ tf.homography_from_tilt(*rng.uniform(-max_tilt, max_tilt, 2), shape)
         g = 1.0 if k == 0 else 1.0 + rng.uniform(-gain_jitter, gain_jitter)
         f = g * render_frame(optical, m, shape, oversample)
         f = f + rng.normal(0, noise, shape)
@@ -133,3 +139,17 @@ def simulate_stack(n_frames: int = 16, n_det: int = 128, oversample: int = 4,
         mats.append(m)
         gains.append(g)
     return SimulatedStack(frames, mats, optical, oversample, bars, gains)
+
+
+def simulate_handheld_stack(n_frames: int = 16, max_shift: float = 15.0,
+                            max_rotation_deg: float = 10.0,
+                            max_scale_change: float = 0.05,
+                            max_tilt: float = 0.01, **kw) -> SimulatedStack:
+    """Like :func:`simulate_stack`, with the motion of a hand-held burst:
+    shifts of up to +/-15 px, rotations of up to +/-10 degrees, scale changes
+    of up to +/-5% and a perspective tilt (up to about 1.5% scale change
+    from the centre to an edge). Parts of each frame fall outside the
+    reference view."""
+    return simulate_stack(n_frames=n_frames, max_shift=max_shift,
+                          max_rotation_deg=max_rotation_deg,
+                          max_scale_change=max_scale_change, max_tilt=max_tilt, **kw)

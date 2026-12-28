@@ -21,7 +21,8 @@ def _cmd_drizzle(a: argparse.Namespace) -> int:
     frames = [read_image(p) for p in paths]
     res = super_resolve(frames, scale=a.scale, pixfrac=a.pixfrac, model=a.model,
                         reference_index=a.reference, radiometry=not a.no_radiometry,
-                        weights=None if a.weights == "equal" else "noise")
+                        weights=None if a.weights == "equal" else "noise",
+                        init=a.init, reject_bad_frames=not a.keep_bad_frames)
     write_tiff(a.output, res.image)
     if a.weight_out:
         write_tiff(a.weight_out, res.weight)
@@ -37,6 +38,11 @@ def _cmd_drizzle(a: argparse.Namespace) -> int:
           f"scale {a.scale}, pixfrac {a.pixfrac})")
     print(f"phase coverage {d['phase_coverage_4x4']:.2f}, empty output pixels "
           f"{d['empty_output_pixels']} ({100 * d['empty_output_fraction']:.2f}%)")
+    if d["rejected_frames"]:
+        names = ", ".join(paths[k].name for k in d["rejected_frames"])
+        print(f"warning: left out {len(d['rejected_frames'])} frame(s) that didn't "
+              f"align well: {names}. Use --keep-bad-frames to keep them.",
+              file=sys.stderr)
     worst = int(np.nanargmax(res.registration.residual_rms))
     print(f"largest registration residual: frame {worst} "
           f"({res.registration.residual_rms[worst]:.3f}, normalised units)")
@@ -52,7 +58,8 @@ def _cmd_drizzle(a: argparse.Namespace) -> int:
 def _cmd_demo(a: argparse.Namespace) -> int:
     from .benchmark import run_benchmark
     out = run_benchmark(n_frames=a.frames, pixfrac=a.pixfrac, noise=a.noise,
-                        seed=a.seed, model=a.model, out_dir=a.out_dir)
+                        seed=a.seed, model=a.model, out_dir=a.out_dir,
+                        handheld=a.handheld)
     print(json.dumps(out["summary"], indent=1))
     return 0
 
@@ -66,7 +73,15 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("-o", "--output", required=True, help="output float32 TIFF")
     d.add_argument("--scale", type=float, default=2.0, help="output pixels per input pixel (default 2)")
     d.add_argument("--pixfrac", type=float, default=0.6, help="drop size, 0-1 (default 0.6)")
-    d.add_argument("--model", choices=["affine", "translation"], default="affine")
+    d.add_argument("--model", choices=["affine", "homography", "translation"],
+                   default="affine",
+                   help="motion model: affine (shift, rotation, scale), homography "
+                        "(also camera tilt; best for hand-held), translation (fixed camera)")
+    d.add_argument("--init", choices=["auto", "similarity", "translation"], default="auto",
+                   help="starting guess for affine/homography: auto tries both a shift-only "
+                        "guess and a rotation+scale search and keeps the better")
+    d.add_argument("--keep-bad-frames", action="store_true",
+                   help="drizzle frames that failed the alignment check too")
     d.add_argument("--reference", type=int, default=0, help="index of the reference frame")
     d.add_argument("--weights", choices=["noise", "equal"], default="noise")
     d.add_argument("--no-radiometry", action="store_true",
@@ -84,7 +99,11 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--pixfrac", type=float, default=0.6)
     m.add_argument("--noise", type=float, default=0.02)
     m.add_argument("--seed", type=int, default=1)
-    m.add_argument("--model", choices=["affine", "translation"], default="affine")
+    m.add_argument("--model", choices=["affine", "homography", "translation"],
+                   default="affine")
+    m.add_argument("--handheld", action="store_true",
+                   help="simulate hand-held motion (shifts to 15 px, rotation to 10 deg, "
+                        "scale to 5%%, tilt)")
     m.add_argument("--out-dir", help="write images, figure and results here")
     m.set_defaults(func=_cmd_demo)
 
