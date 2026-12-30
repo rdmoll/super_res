@@ -11,7 +11,7 @@ from scipy import ndimage
 from . import metrics as M
 from . import transforms as tf
 from .pipeline import super_resolve
-from .simulate import simulate_stack
+from .simulate import simulate_handheld_stack, simulate_stack
 
 
 def mean_stack(frames, transforms):
@@ -29,9 +29,10 @@ def mean_stack(frames, transforms):
 
 def run_benchmark(n_frames: int = 16, pixfrac: float = 0.6, noise: float = 0.02,
                   seed: int = 1, model: str = "affine", scale: float = 2.0,
-                  gain_jitter: float = 0.0, out_dir: str | None = None) -> dict:
-    st = simulate_stack(n_frames=n_frames, noise=noise, seed=seed,
-                        gain_jitter=gain_jitter)
+                  gain_jitter: float = 0.0, out_dir: str | None = None,
+                  handheld: bool = False) -> dict:
+    sim = simulate_handheld_stack if handheld else simulate_stack
+    st = sim(n_frames=n_frames, noise=noise, seed=seed, gain_jitter=gain_jitter)
     res = super_resolve(st.frames, scale=scale, pixfrac=pixfrac, model=model)
     ref = st.reference(scale)
     border = int(8 * scale)
@@ -46,7 +47,8 @@ def run_benchmark(n_frames: int = 16, pixfrac: float = 0.6, noise: float = 0.02,
                for e, t in zip(res.registration.transforms, st.transforms)]
     summary = {
         "frames": n_frames, "pixfrac": pixfrac, "noise": noise, "seed": seed,
-        "model": model, "scale": scale,
+        "model": model, "scale": scale, "handheld": handheld,
+        "frames_used": res.diagnostics["n_used"],
         "registration_error_px": {"mean": round(float(np.mean(reg_err[1:])), 4),
                                   "max": round(float(np.max(reg_err)), 4)},
         "phase_coverage_4x4": res.diagnostics["phase_coverage_4x4"],
